@@ -157,5 +157,118 @@ export async function initializeDatabase() {
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_bookmarks_user_created ON bookmarks(user_id, created_at DESC)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_bookmarks_post_user ON bookmarks(post_id, user_id)`);
 
+  // --- Companies Data Schema ---
+  
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS companies (
+      id BIGSERIAL PRIMARY KEY,
+      symbol VARCHAR(50) UNIQUE NOT NULL,
+      name VARCHAR(255) NOT NULL,
+      sector VARCHAR(255),
+      location VARCHAR(255),
+      established_year VARCHAR(50),
+      target_raise VARCHAR(50),
+      minimum_ticket VARCHAR(50),
+      timeline VARCHAR(50),
+      opportunity_type VARCHAR(50),
+      hero_description TEXT,
+      overview_about TEXT,
+      investment_summary TEXT,
+      score INT,
+      risk VARCHAR(50),
+      color VARCHAR(50),
+      teaser TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS company_stats (
+      id BIGSERIAL PRIMARY KEY,
+      company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      section VARCHAR(50) NOT NULL,
+      label VARCHAR(255) NOT NULL,
+      value VARCHAR(255),
+      score INT,
+      emphasis_or_color VARCHAR(50)
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_company_stats_company_id ON company_stats(company_id)`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS company_financials (
+      id BIGSERIAL PRIMARY KEY,
+      company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      statement_type VARCHAR(50) NOT NULL,
+      year_label VARCHAR(20) NOT NULL,
+      metric_name VARCHAR(100) NOT NULL,
+      metric_value VARCHAR(50),
+      CONSTRAINT company_financials_unique UNIQUE (company_id, statement_type, year_label, metric_name)
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_company_financials_company_id ON company_financials(company_id)`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS company_promoters (
+      id BIGSERIAL PRIMARY KEY,
+      company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      initials VARCHAR(10),
+      name VARCHAR(255) NOT NULL,
+      role VARCHAR(255),
+      holding_percentage VARCHAR(20),
+      color_tag VARCHAR(50)
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_company_promoters_company_id ON company_promoters(company_id)`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS company_analysis (
+      id BIGSERIAL PRIMARY KEY,
+      company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      type VARCHAR(20) NOT NULL,
+      title VARCHAR(255) NOT NULL,
+      description TEXT,
+      risk_level VARCHAR(20)
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_company_analysis_company_id ON company_analysis(company_id)`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS company_comparables (
+      id BIGSERIAL PRIMARY KEY,
+      company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      peer_name VARCHAR(255) NOT NULL,
+      revenue VARCHAR(50),
+      ebitda_margin VARCHAR(50),
+      pe_ratio VARCHAR(50),
+      ev_ebitda VARCHAR(50),
+      market_cap VARCHAR(50)
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_company_comparables_company_id ON company_comparables(company_id)`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS company_documents (
+      id BIGSERIAL PRIMARY KEY,
+      company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      title VARCHAR(255) NOT NULL,
+      detail VARCHAR(255),
+      locked BOOLEAN DEFAULT false,
+      url TEXT
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_company_documents_company_id ON company_documents(company_id)`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS company_timeline_events (
+      id BIGSERIAL PRIMARY KEY,
+      company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      title VARCHAR(255) NOT NULL,
+      state VARCHAR(50),
+      date VARCHAR(50)
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_company_timeline_company_id ON company_timeline_events(company_id)`);
+
   await seedDummyUsers();
 }
