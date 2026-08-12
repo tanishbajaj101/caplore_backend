@@ -270,5 +270,53 @@ export async function initializeDatabase() {
   `);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_company_timeline_company_id ON company_timeline_events(company_id)`);
 
+  // --- Scraper / AI News Feed Schema ---
+
+  await pool.query(`CREATE EXTENSION IF NOT EXISTS vector;`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS articles (
+      _id VARCHAR PRIMARY KEY,
+      title TEXT NOT NULL,
+      link TEXT NOT NULL,
+      published_date TIMESTAMPTZ,
+      category VARCHAR NOT NULL,
+      status VARCHAR NOT NULL DEFAULT 'PENDING',
+      article_content TEXT,
+      scraped_at TIMESTAMPTZ,
+      retry_count INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      title_desc_embedding vector(384),
+      ai_retry_count INTEGER NOT NULL DEFAULT 0,
+      ai_execution_note TEXT,
+      CONSTRAINT articles_status_check CHECK (status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'PENDING_AI', 'PROCESSING_AI', 'FAILED_AI'))
+    )
+  `);
+
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_articles_category_published_date ON articles (category, published_date DESC)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_active_tasks ON articles (_id) WHERE status IN ('PENDING', 'PROCESSING')`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_pending_articles_created_at ON articles (created_at) WHERE status = 'PENDING'`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_articles_embedding_hnsw ON articles USING hnsw (title_desc_embedding vector_cosine_ops)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_active_ai_tasks ON articles (_id) WHERE status IN ('PENDING_AI', 'PROCESSING_AI')`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_pending_ai_articles_created_at ON articles (created_at) WHERE status = 'PENDING_AI'`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ai_daily_briefs (
+      article_id VARCHAR PRIMARY KEY REFERENCES articles(_id) ON DELETE CASCADE,
+      category VARCHAR NOT NULL CHECK (category IN ('Market', 'Sectors', 'Pre-IPO')),
+      heading VARCHAR(255) NOT NULL,
+      sentiment VARCHAR NOT NULL CHECK (sentiment IN ('Positive', 'Neutral', 'Negative')),
+      summary VARCHAR(500) NOT NULL,
+      impact VARCHAR(500) NOT NULL,
+      detailed_brief TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_ai_daily_briefs_category_created_at ON ai_daily_briefs (category, created_at DESC)`);
+
   await seedDummyUsers();
 }

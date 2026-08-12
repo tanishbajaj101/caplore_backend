@@ -15,6 +15,7 @@ import { uploadsRouter } from "./routes/uploads.mjs";
 import { bookmarksRouter } from "./routes/bookmarks.mjs";
 import { profileRouter } from "./routes/profile.mjs";
 import { companiesRouter } from "./routes/companies.mjs";
+import { newsRouter } from "./routes/news.mjs";
 
 const app = express();
 app.disable("x-powered-by");
@@ -27,6 +28,7 @@ app.use("/api", authRouter);
 app.use("/api", adminRouter);
 app.use("/api", profileRouter);
 app.use("/api", companiesRouter);
+app.use("/api", newsRouter);
 
 const communityRouter = Router();
 communityRouter.use(requireAuth);
