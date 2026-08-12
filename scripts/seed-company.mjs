@@ -8,7 +8,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function seedCompany() {
-  const jsonPath = path.resolve(__dirname, '../../caplore/public/data/companies/abcengg.json');
+  // Read from the local copy in the same directory
+  const jsonPath = path.resolve(__dirname, './abcengg.json');
   
   try {
     const fileContent = await fs.readFile(jsonPath, 'utf8');
