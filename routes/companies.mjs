@@ -69,15 +69,20 @@ companiesRouter.get("/companies/:symbol", async (req, res) => {
     );
     const timeline = timelineRes.rows;
 
+    const initials = company.name.split(' ').map(w => w[0]).join('').substring(0, 2).toUpperCase();
+
     // Now format everything to match the expected JSON structure
     const formattedData = {
       summary: {
         slug: company.symbol,
+        initials: initials,
         name: company.name,
         sector: company.sector,
         location: company.location,
         established: company.established_year,
         opportunityType: company.opportunity_type,
+        tagTone: "blue",
+        art: "⚙",
         targetRaise: company.target_raise,
         minimumTicket: company.minimum_ticket,
         timeline: company.timeline,
@@ -88,6 +93,7 @@ companiesRouter.get("/companies/:symbol", async (req, res) => {
       },
       hero: {
         description: company.hero_description,
+        closeDate: "30 Jun 2025",
         stats: stats
           .filter(s => s.section === 'hero')
           .map(s => ({
@@ -98,6 +104,7 @@ companiesRouter.get("/companies/:symbol", async (req, res) => {
       },
       overview: {
         about: company.overview_about,
+        scoreLabel: "Strong opportunity",
         facts: stats
           .filter(s => s.section === 'overview_facts')
           .map(s => ({
@@ -114,13 +121,12 @@ companiesRouter.get("/companies/:symbol", async (req, res) => {
             color: s.emphasis_or_color
           })),
         investmentView: {
+          sentiment: "Positive",
           summary: company.investment_summary,
-          // You might need a separate table for observations or parse from a JSON/TEXT field
-          observations: []
+          observations: stats.filter(s => s.section === 'investment_observations').map(s => s.value)
         }
       },
       financials: {
-        raw: financials,
         incomeStatement: {
           title: "Income Statement",
           meta: "₹ Crore",
@@ -194,7 +200,7 @@ companiesRouter.get("/companies/:symbol", async (req, res) => {
           title: d.title,
           detail: d.detail,
           locked: d.locked,
-          url: d.url
+          url: d.url || ""
         }))
       },
       timeline: {
@@ -229,30 +235,30 @@ companiesRouter.get("/companies/:symbol", async (req, res) => {
       } : null
     };
 
-    // Post-process financials to fill rows properly
+    // Post-process financials to fill rows properly and ordered
     const incomeYears = formattedData.financials.incomeStatement.headers.slice(1);
     const balanceYears = formattedData.financials.balanceSheet.headers.slice(1);
     
-    const incomeMetrics = Array.from(new Set(financials.filter(f => f.statement_type === 'income_statement').map(f => f.metric_name)));
-    const balanceMetrics = Array.from(new Set(financials.filter(f => f.statement_type === 'balance_sheet').map(f => f.metric_name)));
+    const expectedIncomeMetrics = ["Revenue", "YoY Growth", "Gross Profit", "Gross Margin", "EBITDA", "EBITDA Margin", "PAT", "PAT Margin"];
+    const expectedBalanceMetrics = ["Total Assets", "Total Equity", "Total Debt", "Debt / Equity", "Working Capital Days", "Cash & Equivalents"];
 
-    formattedData.financials.incomeStatement.rows = incomeMetrics.map(metric => {
+    formattedData.financials.incomeStatement.rows = expectedIncomeMetrics.map(metric => {
       const row = [metric];
       incomeYears.forEach(year => {
         const entry = financials.find(f => f.statement_type === 'income_statement' && f.metric_name === metric && f.year_label === year);
         row.push(entry ? entry.metric_value : "—");
       });
       return row;
-    });
+    }).filter(row => row.some((val, i) => i > 0 && val !== "—"));
 
-    formattedData.financials.balanceSheet.rows = balanceMetrics.map(metric => {
+    formattedData.financials.balanceSheet.rows = expectedBalanceMetrics.map(metric => {
       const row = [metric];
       balanceYears.forEach(year => {
         const entry = financials.find(f => f.statement_type === 'balance_sheet' && f.metric_name === metric && f.year_label === year);
         row.push(entry ? entry.metric_value : "—");
       });
       return row;
-    });
+    }).filter(row => row.some((val, i) => i > 0 && val !== "—"));
 
     return res.status(200).json(formattedData);
   } catch (error) {
