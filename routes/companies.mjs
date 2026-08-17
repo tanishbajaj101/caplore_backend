@@ -120,15 +120,32 @@ companiesRouter.get("/companies/:symbol", async (req, res) => {
         }
       },
       financials: {
-        raw: financials // We provide raw rows, frontend can format, or we format it into incomeStatement/balanceSheet
+        raw: financials,
+        incomeStatement: {
+          title: "Income Statement",
+          meta: "₹ Crore",
+          headers: ["Metric", ...Array.from(new Set(financials.filter(f => f.statement_type === 'income_statement').map(f => f.year_label))).sort()],
+          rows: [],
+          highlight: "EBITDA",
+          growth: "YoY Growth"
+        },
+        balanceSheet: {
+          title: "Balance Sheet Snapshot",
+          meta: "₹ Crore",
+          headers: ["Metric", ...Array.from(new Set(financials.filter(f => f.statement_type === 'balance_sheet').map(f => f.year_label))).sort()],
+          rows: [],
+          highlight: "Debt / Equity"
+        }
       },
       ownership: {
+        meta: "Current ownership · 100%",
         holders: promoters.map(p => ({
           initials: p.initials,
           name: p.name,
           role: p.role,
           holding: p.holding_percentage,
-          color: p.color_tag
+          color: p.color_tag,
+          ...(p.holding_percentage === 'Pool' && { holdingLabel: "Pool" }) // Example adjustment
         }))
       },
       analysis: {
@@ -147,16 +164,32 @@ companiesRouter.get("/companies/:symbol", async (req, res) => {
           }))
       },
       comparables: {
-        peers: comparables.map(c => ({
-          name: c.peer_name,
-          revenue: c.revenue,
-          ebitda_margin: c.ebitda_margin,
-          pe: c.pe_ratio,
-          ev_ebitda: c.ev_ebitda,
-          market_cap: c.market_cap
-        }))
+        table: {
+          title: "Listed Peer Comparison",
+          meta: "FY24 data · ₹ Crore",
+          headers: ["Company", "Revenue", "EBITDA %", "P/E", "EV/EBITDA", "Market Cap"],
+          rows: comparables.map(c => [
+            c.peer_name,
+            c.revenue,
+            c.ebitda_margin,
+            c.pe_ratio,
+            c.ev_ebitda,
+            c.market_cap
+          ]),
+          highlight: company.name + " (Pre-IPO)"
+        },
+        valuation: {
+          eyebrow: company.name.toUpperCase() + " VALUATION",
+          title: "Priced at a considered discount to listed peers",
+          description: "At a pre-money valuation and current revenue, it trades below listed peers. This discount typically compresses as the business approaches listing.",
+          metrics: [
+            { value: "2.2x", label: "Revenue" },
+            { value: "12x", label: "EV / EBITDA" }
+          ]
+        }
       },
       documents: {
+        accessLabel: "NDA Signed · Access Granted",
         items: documents.map(d => ({
           title: d.title,
           detail: d.detail,
@@ -165,13 +198,61 @@ companiesRouter.get("/companies/:symbol", async (req, res) => {
         }))
       },
       timeline: {
+        meta: company.timeline ? `Target listing · ${company.timeline}` : "",
         milestones: timeline.map(t => ({
           title: t.title,
           state: t.state,
           date: t.date
         }))
-      }
+      },
+      investment: (company.investment_amount_default || company.raise_target) ? {
+        amountDefault: company.investment_amount_default || "",
+        minimumNote: company.investment_minimum_note || "",
+        investorInitials: company.investment_investor_initials ? company.investment_investor_initials.split(",").map(s => s.trim()) : [],
+        interestedInvestors: company.investment_interested_investors || 0,
+        details: stats
+          .filter(s => s.section === 'investment_details')
+          .map(s => ({
+            label: s.label,
+            value: s.value,
+            ...(s.emphasis_or_color === 'highlight' && { highlight: true })
+          })),
+        raiseProgress: {
+          raised: company.raise_raised || "",
+          target: company.raise_target || "",
+          percent: company.raise_percent || 0,
+          remaining: company.raise_remaining || "",
+          investors: company.raise_investors || "",
+          daysLeft: company.raise_days_left || "",
+          averageTicket: company.raise_average_ticket || ""
+        }
+      } : null
     };
+
+    // Post-process financials to fill rows properly
+    const incomeYears = formattedData.financials.incomeStatement.headers.slice(1);
+    const balanceYears = formattedData.financials.balanceSheet.headers.slice(1);
+    
+    const incomeMetrics = Array.from(new Set(financials.filter(f => f.statement_type === 'income_statement').map(f => f.metric_name)));
+    const balanceMetrics = Array.from(new Set(financials.filter(f => f.statement_type === 'balance_sheet').map(f => f.metric_name)));
+
+    formattedData.financials.incomeStatement.rows = incomeMetrics.map(metric => {
+      const row = [metric];
+      incomeYears.forEach(year => {
+        const entry = financials.find(f => f.statement_type === 'income_statement' && f.metric_name === metric && f.year_label === year);
+        row.push(entry ? entry.metric_value : "—");
+      });
+      return row;
+    });
+
+    formattedData.financials.balanceSheet.rows = balanceMetrics.map(metric => {
+      const row = [metric];
+      balanceYears.forEach(year => {
+        const entry = financials.find(f => f.statement_type === 'balance_sheet' && f.metric_name === metric && f.year_label === year);
+        row.push(entry ? entry.metric_value : "—");
+      });
+      return row;
+    });
 
     return res.status(200).json(formattedData);
   } catch (error) {

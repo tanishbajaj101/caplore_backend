@@ -178,9 +178,36 @@ export async function initializeDatabase() {
       risk VARCHAR(50),
       color VARCHAR(50),
       teaser TEXT,
+      investment_amount_default VARCHAR(50),
+      investment_minimum_note VARCHAR(255),
+      investment_investor_initials TEXT,
+      investment_interested_investors INT,
+      raise_raised VARCHAR(50),
+      raise_target VARCHAR(50),
+      raise_percent INT,
+      raise_remaining VARCHAR(100),
+      raise_investors VARCHAR(50),
+      raise_days_left VARCHAR(50),
+      raise_average_ticket VARCHAR(50),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+
+  try {
+    await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS investment_amount_default VARCHAR(50)`);
+    await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS investment_minimum_note VARCHAR(255)`);
+    await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS investment_investor_initials TEXT`);
+    await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS investment_interested_investors INT`);
+    await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS raise_raised VARCHAR(50)`);
+    await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS raise_target VARCHAR(50)`);
+    await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS raise_percent INT`);
+    await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS raise_remaining VARCHAR(100)`);
+    await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS raise_investors VARCHAR(50)`);
+    await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS raise_days_left VARCHAR(50)`);
+    await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS raise_average_ticket VARCHAR(50)`);
+  } catch (error) {
+    console.warn("Could not add investment columns to companies table:", error);
+  }
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS company_stats (
