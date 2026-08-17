@@ -51,7 +51,7 @@ async function run() {
     await pool.query(`DELETE FROM company_stats WHERE company_id = $1 AND section = 'investment_observations'`, [companyId]);
     for (const obs of observations) {
       await pool.query(
-        `INSERT INTO company_stats (company_id, section, value) VALUES ($1, 'investment_observations', $2)`,
+        `INSERT INTO company_stats (company_id, section, label, value) VALUES ($1, 'investment_observations', 'observation', $2)`,
         [companyId, obs]
       );
     }
