@@ -5,8 +5,9 @@ export const newsRouter = Router();
 
 newsRouter.get("/news/briefs", async (req, res) => {
   try {
-    const { category, limit = 20 } = req.query;
+    const { category, limit = 20, order = 'DESC' } = req.query;
     const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
+    const sortOrder = String(order).toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 
     let query = `
       SELECT 
@@ -22,7 +23,7 @@ newsRouter.get("/news/briefs", async (req, res) => {
       params.push(category);
     }
 
-    query += ` ORDER BY b.created_at DESC LIMIT $${params.length + 1}`;
+    query += ` ORDER BY b.created_at ${sortOrder} LIMIT $${params.length + 1}`;
     params.push(parsedLimit);
 
     const result = await pool.query(query, params);
