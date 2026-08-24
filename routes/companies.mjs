@@ -3,6 +3,35 @@ import { pool } from "../db/pool.mjs";
 
 export const companiesRouter = Router();
 
+companiesRouter.get("/companies", async (req, res) => {
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 50);
+
+  try {
+    const result = await pool.query(
+      `SELECT id, symbol, name, sector
+       FROM companies
+       WHERE $1 = '' OR name ILIKE '%' || $1 || '%' OR symbol ILIKE '%' || $1 || '%'
+       ORDER BY name ASC
+       LIMIT $2`,
+      [q, limit],
+    );
+
+    return res.json({
+      success: true,
+      companies: result.rows.map((row) => ({
+        id: Number(row.id),
+        symbol: row.symbol,
+        name: row.name,
+        sector: row.sector,
+      })),
+    });
+  } catch (error) {
+    console.error("Error searching companies:", error);
+    return res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
 companiesRouter.get("/companies/:symbol", async (req, res) => {
   const { symbol } = req.params;
 

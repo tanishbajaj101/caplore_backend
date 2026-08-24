@@ -1,43 +1,15 @@
 import { Router } from "express";
 import { pool } from "../db/pool.mjs";
-import { publicUrlForObjectKey } from "../lib/s3.mjs";
-import { canViewPost, getAcceptedPeerIds, parsePositiveInt } from "../lib/community-helpers.mjs";
+import {
+  canViewPost,
+  getAcceptedPeerIds,
+  parsePositiveInt,
+  attachPostRelations,
+  POST_SELECT_SQL,
+  POST_JOIN_SQL,
+} from "../lib/community-helpers.mjs";
 
 export const bookmarksRouter = Router();
-
-async function attachImages(rows) {
-  const postIds = rows.map((row) => row.id);
-  const imagesResult = await pool.query(
-    `SELECT id, post_id, object_key
-     FROM post_images
-     WHERE post_id = ANY($1::bigint[])
-     ORDER BY post_id, position ASC, id ASC`,
-    [postIds],
-  );
-
-  const imagesByPost = new Map();
-  for (const image of imagesResult.rows) {
-    const key = String(image.post_id);
-    const list = imagesByPost.get(key) ?? [];
-    list.push({ id: Number(image.id), url: publicUrlForObjectKey(image.object_key) });
-    imagesByPost.set(key, list);
-  }
-
-  return rows.map((row) => ({
-    id: Number(row.id),
-    authorUsername: row.author_username,
-    authorName: row.author_name,
-    body: row.body,
-    category: row.category,
-    createdAt: row.post_created_at,
-    bookmarkedAt: row.bookmarked_at,
-    images: imagesByPost.get(String(row.id)) ?? [],
-    likeCount: Number(row.like_count),
-    commentCount: Number(row.comment_count),
-    likedByMe: row.liked_by_me,
-    bookmarkedByMe: true,
-  }));
-}
 
 bookmarksRouter.post("/posts/:id/bookmark", async (request, response) => {
   const postId = parsePositiveInt(request.params.id);
@@ -74,7 +46,7 @@ bookmarksRouter.post("/posts/:id/bookmark", async (request, response) => {
 });
 
 bookmarksRouter.get("/bookmarks", async (request, response) => {
-  const limit = Math.min(Math.max(Number.parseInt(request.query.limit, 10) || 20, 1), 50);
+  const limit = Math.min(Math.max(Number.parseInt(request.query.limit, 10) || 6, 1), 50);
   const before = typeof request.query.before === "string" ? request.query.before : null;
 
   try {
@@ -82,17 +54,12 @@ bookmarksRouter.get("/bookmarks", async (request, response) => {
     const authorIds = [request.userId, ...peerIds];
 
     const result = await pool.query(
-      `SELECT p.id, p.body, p.category, p.created_at AS post_created_at, b.created_at AS bookmarked_at,
-              u.username AS author_username, u.name AS author_name,
-              COALESCE(l.like_count, 0) AS like_count,
-              COALESCE(c.comment_count, 0) AS comment_count,
-              EXISTS(SELECT 1 FROM likes WHERE post_id = p.id AND user_id = $2) AS liked_by_me
-       FROM bookmarks b
-       JOIN posts p ON p.id = b.post_id
-       JOIN app_users u ON u.id = p.author_id
-       LEFT JOIN (SELECT post_id, COUNT(*) AS like_count FROM likes GROUP BY post_id) l ON l.post_id = p.id
-       LEFT JOIN (SELECT post_id, COUNT(*) AS comment_count FROM comments GROUP BY post_id) c ON c.post_id = p.id
-       WHERE b.user_id = $2
+      `SELECT ${POST_SELECT_SQL}, b.created_at AS bookmarked_at,
+              EXISTS(SELECT 1 FROM likes WHERE post_id = p.id AND user_id = $2) AS liked_by_me,
+              EXISTS(SELECT 1 FROM shares WHERE post_id = p.id AND user_id = $2) AS shared_by_me
+       ${POST_JOIN_SQL}
+       JOIN bookmarks b ON b.post_id = p.id AND b.user_id = $2
+       WHERE p.deleted_at IS NULL
          AND p.author_id = ANY($1::bigint[])
          AND ($3::timestamptz IS NULL OR b.created_at < $3::timestamptz)
        ORDER BY b.created_at DESC
@@ -100,7 +67,11 @@ bookmarksRouter.get("/bookmarks", async (request, response) => {
       [authorIds, request.userId, before, limit],
     );
 
-    const posts = result.rows.length ? await attachImages(result.rows) : [];
+    const posts = (await attachPostRelations(result.rows)).map((post, index) => ({
+      ...post,
+      bookmarkedAt: result.rows[index].bookmarked_at,
+      bookmarkedByMe: true,
+    }));
     const nextCursor = posts.length === limit ? posts[posts.length - 1].bookmarkedAt : null;
 
     return response.json({ success: true, posts, nextCursor });

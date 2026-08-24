@@ -8,6 +8,10 @@ const DUMMY_USERS = [
     email: "alice.chen@example.com",
     phoneNumber: "+14155550101",
     password: "Caplore123!",
+    headline: "Managing Director · Alpha Meridian Capital",
+    roleCategory: "Portfolio Managers",
+    location: "San Francisco, CA",
+    isVerified: true,
   },
   {
     username: "bob.martins",
@@ -15,6 +19,10 @@ const DUMMY_USERS = [
     email: "bob.martins@example.com",
     phoneNumber: "+919845550102",
     password: "Caplore456!",
+    headline: "Partner · Alpha Vantage Growth",
+    roleCategory: "Portfolio Managers",
+    location: "Mumbai, IN",
+    isVerified: true,
   },
   {
     username: "carla.singh",
@@ -22,13 +30,21 @@ const DUMMY_USERS = [
     email: "carla.singh@example.com",
     phoneNumber: "+442075550103",
     password: "Caplore789!",
+    headline: "Principal · Singh Family Office",
+    roleCategory: "Family Offices",
+    location: "London, UK",
+    isVerified: true,
   },
-{
+  {
     username: "yuvraj.singh",
     name: "Yuvraj Singh",
     email: "yuvraj.singh@example.com",
     phoneNumber: "+919876543210",
     password: "Caplore012!",
+    headline: "Angel Investor & Founder",
+    roleCategory: "Founders",
+    location: "Bengaluru, IN",
+    isVerified: true,
   },
 ];
 
@@ -37,10 +53,24 @@ async function seedDummyUsers() {
     const passwordHash = await bcrypt.hash(user.password, 10);
 
     await pool.query(
-      `INSERT INTO app_users (username, name, email, phone_number, password_hash)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (username) DO NOTHING`,
-      [user.username, user.name, user.email, user.phoneNumber, passwordHash],
+      `INSERT INTO app_users (username, name, email, phone_number, password_hash, headline, role_category, location, is_verified)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT (username) DO UPDATE SET
+         headline = EXCLUDED.headline,
+         role_category = EXCLUDED.role_category,
+         location = EXCLUDED.location,
+         is_verified = EXCLUDED.is_verified`,
+      [
+        user.username,
+        user.name,
+        user.email,
+        user.phoneNumber,
+        passwordHash,
+        user.headline,
+        user.roleCategory,
+        user.location,
+        user.isVerified,
+      ],
     );
   }
 }
@@ -64,9 +94,20 @@ export async function initializeDatabase() {
       email VARCHAR(254) NOT NULL,
       phone_number VARCHAR(16) NOT NULL,
       password_hash TEXT NOT NULL,
+      headline VARCHAR(160),
+      role_category VARCHAR(60),
+      location VARCHAR(80),
+      is_verified BOOLEAN DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+
+  await pool.query(`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS headline VARCHAR(160)`);
+  await pool.query(`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS role_category VARCHAR(60)`);
+  await pool.query(`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS location VARCHAR(80)`);
+  await pool.query(`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT TRUE`);
+  await pool.query(`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS firm VARCHAR(120)`);
+  await pool.query(`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS bio VARCHAR(500)`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS connections (
@@ -101,9 +142,12 @@ export async function initializeDatabase() {
   } catch {
     // Column or constraint already exists — safe to ignore
   }
+  await pool.query(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ`);
+  await pool.query(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_posts_author_created ON posts(author_id, created_at DESC)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_posts_created_at ON posts(created_at DESC)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_posts_category ON posts(category)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_posts_active_author_created ON posts(author_id, created_at DESC) WHERE deleted_at IS NULL`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS post_images (
@@ -209,6 +253,72 @@ export async function initializeDatabase() {
     console.warn("Could not add investment columns to companies table:", error);
   }
 
+  // post_company_tags lets a post @mention one or more companies (search-by-company);
+  // there is no single "primary" company or card — every tag is equal.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS post_company_tags (
+      id BIGSERIAL PRIMARY KEY,
+      post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT post_company_tags_unique UNIQUE (post_id, company_id)
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_post_company_tags_post_id ON post_company_tags(post_id)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_post_company_tags_company_id ON post_company_tags(company_id)`);
+
+  // hashtags are detected automatically from post body text (see
+  // extractHashtags in community-helpers.mjs) — there is no manual tagging UI.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS hashtags (
+      id BIGSERIAL PRIMARY KEY,
+      tag VARCHAR(64) UNIQUE NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS post_hashtags (
+      id BIGSERIAL PRIMARY KEY,
+      post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      hashtag_id BIGINT NOT NULL REFERENCES hashtags(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT post_hashtags_unique UNIQUE (post_id, hashtag_id)
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_post_hashtags_post_id ON post_hashtags(post_id)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_post_hashtags_hashtag_id ON post_hashtags(hashtag_id)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_post_hashtags_post_hash ON post_hashtags(post_id, hashtag_id)`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS shares (
+      id BIGSERIAL PRIMARY KEY,
+      post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT shares_unique_post_user UNIQUE (post_id, user_id)
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_shares_post_id ON shares(post_id)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_shares_user_id ON shares(user_id)`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id BIGSERIAL PRIMARY KEY,
+      user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+      actor_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+      type VARCHAR(30) NOT NULL CHECK (type IN ('comment', 'acknowledge', 'connection_request', 'connection_accepted', 'mention')),
+      post_id BIGINT REFERENCES posts(id) ON DELETE CASCADE,
+      comment_id BIGINT REFERENCES comments(id) ON DELETE CASCADE,
+      connection_id BIGINT REFERENCES connections(id) ON DELETE CASCADE,
+      metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+      is_read BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON notifications(user_id, is_read) WHERE is_read = FALSE`);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS company_stats (
       id BIGSERIAL PRIMARY KEY,
@@ -299,7 +409,11 @@ export async function initializeDatabase() {
 
   // --- Scraper / AI News Feed Schema ---
 
-  await pool.query(`CREATE EXTENSION IF NOT EXISTS vector;`);
+  const enableVector = process.env.ENABLE_VECTOR === "true";
+
+  if (enableVector) {
+    await pool.query(`CREATE EXTENSION IF NOT EXISTS vector;`);
+  }
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS articles (
@@ -315,17 +429,27 @@ export async function initializeDatabase() {
       last_error TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      title_desc_embedding vector(384),
+      ${enableVector ? "title_desc_embedding vector(384)," : ""}
       ai_retry_count INTEGER NOT NULL DEFAULT 0,
       ai_execution_note TEXT,
       CONSTRAINT articles_status_check CHECK (status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'PENDING_AI', 'PROCESSING_AI', 'FAILED_AI'))
     )
   `);
 
+  if (enableVector) {
+    try {
+      await pool.query(`ALTER TABLE articles ADD COLUMN IF NOT EXISTS title_desc_embedding vector(384)`);
+    } catch (error) {
+      console.warn("Could not add title_desc_embedding column:", error);
+    }
+  }
+
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_articles_category_published_date ON articles (category, published_date DESC)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_active_tasks ON articles (_id) WHERE status IN ('PENDING', 'PROCESSING')`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_pending_articles_created_at ON articles (created_at) WHERE status = 'PENDING'`);
-  await pool.query(`CREATE INDEX IF NOT EXISTS idx_articles_embedding_hnsw ON articles USING hnsw (title_desc_embedding vector_cosine_ops)`);
+  if (enableVector) {
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_articles_embedding_hnsw ON articles USING hnsw (title_desc_embedding vector_cosine_ops)`);
+  }
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_active_ai_tasks ON articles (_id) WHERE status IN ('PENDING_AI', 'PROCESSING_AI')`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_pending_ai_articles_created_at ON articles (created_at) WHERE status = 'PENDING_AI'`);
 
