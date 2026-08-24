@@ -1,6 +1,5 @@
+import express, { Router } from "express";
 import { config } from "./lib/config.mjs";
-import express from "express";
-import { Router } from "express";
 import { pool } from "./db/pool.mjs";
 import { initializeDatabase } from "./db/schema.mjs";
 import { corsMiddleware } from "./middleware/cors.mjs";
@@ -16,6 +15,7 @@ import { bookmarksRouter } from "./routes/bookmarks.mjs";
 import { profileRouter } from "./routes/profile.mjs";
 import { companiesRouter } from "./routes/companies.mjs";
 import { newsRouter } from "./routes/news.mjs";
+import { notificationsRouter } from "./routes/notifications.mjs";
 
 const app = express();
 app.disable("x-powered-by");
@@ -29,6 +29,7 @@ app.use("/api", adminRouter);
 app.use("/api", profileRouter);
 app.use("/api", companiesRouter);
 app.use("/api", newsRouter);
+app.use("/api/community", notificationsRouter);
 
 const communityRouter = Router();
 communityRouter.use(requireAuth);
